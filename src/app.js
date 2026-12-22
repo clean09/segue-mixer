@@ -51,19 +51,39 @@ async function add(list) {
   document.body.classList.add("has"); $("bar").hidden = false;
   show();
   const bad = [];
+  // Track short songs separately from decoding errors.
+  const tooShort = [];
   for (const [i, s] of fresh.entries()) {
     if (!songs.includes(s)) continue;
     say(`Listening to ${s.name} (${i + 1} of ${fresh.length})`);
     try {
       if (s.demo !== undefined) s.a = await ask("demo", { id: s.id, k: s.demo });
-      else { const p = await decode(s.file); if (p.L.length < SR * 5) throw 0; s.a = await ask("analyze", { id: s.id, ...p }, [p.L.buffer, p.R.buffer]); }
+      else {
+        const p = await decode(s.file);
+
+        // Reject short songs without treating them as decoding errors.
+        if (p.L.length < SR * 5) {
+          tooShort.push(s.name);
+          songs = songs.filter((x) => x !== s);
+          continue;
+        }
+
+        s.a = await ask("analyze", { id: s.id, ...p }, [p.L.buffer, p.R.buffer]);
+      }
       if (busy === 1) show();
     } catch { bad.push(s.name); songs = songs.filter((x) => x !== s); }
   }
   busy--;
   if (busy) return;
   if (songs.length > 2) await sort(); else await plan();
-  if (!mix || bad.length) say(bad.length ? `Could not read ${bad.join(", ")}` : songs.length < 2 ? "Add at least one more song" : "");
+  // Show both error types in one temporary message.
+  const messages = [];
+
+  if (tooShort.length) messages.push(`Too short to mix (under 5 seconds): ${tooShort.join(", ")}`);
+  if (bad.length) messages.push(`Could not read ${bad.join(", ")}`);
+
+  if (messages.length) say(messages.join(". "), 6000);
+  else if (!mix) say(songs.length < 2 ? "Add at least one more song" : "");
 }
 async function sort() {
   say("Finding the best order");
