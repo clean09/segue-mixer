@@ -5,7 +5,7 @@ import { analyze } from "../src/analyze.js";
 import { BEAT_STYLES, FREE_STYLES, LOOPS, bestOrder, keyCost, loopSegs, planPair, planSet, posInA } from "../src/plan.js";
 import { SR, layout, renderSpan, spans } from "../src/render.js";
 import { lowpass } from "../src/dsp.js";
-import { tracklist } from "../src/tracklist.js";
+import { clock, describe, tracklist } from "../src/tracklist.js";
 
 const songs = DEMO.map((d) => { const pcm = synthSong({ ...d, short: true }); return { d, pcm, a: analyze(pcm) }; });
 const [A, B, C, D] = songs.map((s) => s.a);
@@ -129,4 +129,21 @@ test("spans cover the whole mix and songs without a beat still play", () => {
   assert.equal(sp[0][0], 0);
   assert.equal(sp.at(-1)[1], lay.total);
   assert.match(tracklist(["One", "Two", "Three"], lay), /0:00 {2}One\n {6}no transition/);
+});
+
+test("clock formats track list times, including past one hour", () => {
+  assert.equal(clock(0), "0:00");
+  assert.equal(clock(59.9), "0:59");
+  assert.equal(clock(60), "1:00");
+  assert.equal(clock(3599), "59:59");
+  assert.equal(clock(3600), "1:00:00");
+  assert.equal(clock(3723), "1:02:03");
+  assert.equal(clock(-5), "0:00");
+});
+
+test("describe names the transition, its loop, or no transition", () => {
+  assert.equal(describe({ beat: true, bars: 8, style: "swap", loop: "none" }), "8 bars, bass swap");
+  assert.equal(describe({ beat: false, D: 12.4, style: "echo", loop: "none" }), "12 s, echo cut");
+  assert.equal(describe({ beat: true, bars: 4, style: "fade", loop: "four" }), "4 bars, plain fade, loop 4 bars");
+  assert.equal(describe(null), "no transition, songs follow each other");
 });
