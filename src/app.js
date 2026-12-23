@@ -38,9 +38,10 @@ async function decode(file) {
 // ---- songs ------------------------------------------------------------------------------------------------------
 let songs = [], mix = null, busy = 0, version = 0;
 const gone = new Map(), fixed = new Map(); // choices made by hand, per pair of songs
+let removed = null; // the song ✕ just removed: { name, at } — where focus goes next, and the note for screen readers
 const pair = (i) => songs[i].id + ">" + songs[i + 1].id;
 let sayTimer = 0;
-const say = (t = "", ms = 0) => { clearTimeout(sayTimer); $("say").textContent = t; $("say").style.bottom = $("bar").offsetHeight + "px"; if (ms) sayTimer = setTimeout(say, ms); };
+const say = (t = "", ms = 0, after = "") => { clearTimeout(sayTimer); $("say").textContent = t; $("say").style.bottom = $("bar").offsetHeight + "px"; if (ms) sayTimer = setTimeout(() => say(after), ms); };
 const ready = () => songs.every((s) => s.a);
 
 async function add(list) {
@@ -97,15 +98,20 @@ async function plan() {
   const v = ++version;
   stop(); mix = null;
   if (songs.length > 1) {
-    say("Planning the transitions");
+    if (!removed) say("Planning the transitions"); // keep "Removed …" up until the new plan is ready
     const m = await ask("plan", { songs: songs.map((s) => s.a), ids: songs.map((s) => s.id), opt: { length: $("length").value }, fixed: songs.slice(1).map((_, i) => fixed.get(pair(i))) });
     if (v !== version) return;
     mix = m; at = 0;
   }
-  say(songs.length === 1 ? "Add at least one more song" : "");
   show();
+  if (removed) { say(`Removed ${removed.name}${songs.length === 1 ? ". Add at least one more song" : ""}`, 6000, songs.length === 1 ? "Add at least one more song" : ""); removed = null; }
+  else say(songs.length === 1 ? "Add at least one more song" : "");
 }
-const change = (f) => { stop(); f(); mix = null; show(); if (!busy) plan(); };
+const change = (f) => {
+  stop(); removed = null; f(); mix = null; show();
+  if (removed) say(`Removed ${removed.name}`, busy ? 6000 : 0); // plan() keeps it up, then clears it
+  if (busy) removed = null; else plan();
+};
 
 // ---- page -------------------------------------------------------------------------------------------------------
 let seams = [];
@@ -122,13 +128,21 @@ function show() {
       el("dl", {}, ...facts.map(([k, x]) => el("div", {}, el("dt", { textContent: k }), el("dd", { textContent: x })))),
       el("nav", {}, btn("u", "Move up", "↑", !i, () => { [songs[i - 1], songs[i]] = [songs[i], songs[i - 1]]; }),
         btn("d", "Move down", "↓", i === songs.length - 1, () => { [songs[i + 1], songs[i]] = [songs[i], songs[i + 1]]; }),
-        btn("x", "Remove", "✕", false, () => { gone.set(s.id, s); songs.splice(i, 1); }))));
+        btn("x", "Remove", "✕", false, () => { gone.set(s.id, s); songs.splice(i, 1); removed = { name: s.name, at: i }; }))));
     if (mix && i < songs.length - 1) root.append(mix.plans[i] ? seam(i) : el("section", { className: `seam none ${i % 2 ? "ink" : "fog"}`, textContent: "No transition possible here (too short, or no clear beat). The next song simply follows." }));
   });
-  if (focus) root.querySelector(`[data-key="${focus}"]`)?.focus({ preventScroll: true });
   for (const id of ["play", "save"]) $(id).disabled = !mix;
   $("sort").disabled = songs.length < 3 || !ready();
-  if (!songs.length) { document.body.classList.remove("has"); $("bar").hidden = true; say(); hero(0); }
+  if (!songs.length) { document.body.classList.remove("has"); $("bar").hidden = true; if (!removed) say(); hero(0); }
+  // Put focus back where it was. After a removal that button is gone, so use the ✕ that took its
+  // place (the previous song's, if the last one went), or "Choose songs" when the list is empty.
+  let target = focus ? root.querySelector(`[data-key="${focus}"]`) : null;
+  if (target?.disabled && (focus[0] === "u" || focus[0] === "d")) target = root.querySelector(`[data-key="x${focus.slice(1)}"]`); // moved to an end: ↑/↓ is disabled now
+  if (!target && removed && !removed.focused) {
+    removed.focused = true;
+    target = songs.length ? root.querySelector(`[data-key="x${songs[Math.min(removed.at, songs.length - 1)].id}"]`) : $("open");
+  }
+  target?.focus({ preventScroll: true });
   draw();
 }
 function seam(i) {
