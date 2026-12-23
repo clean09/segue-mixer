@@ -41,7 +41,7 @@ const gone = new Map(), fixed = new Map(); // choices made by hand, per pair of 
 let removed = null; // the song ✕ just removed: { name, at } — where focus goes next, and the note for screen readers
 const pair = (i) => songs[i].id + ">" + songs[i + 1].id;
 let sayTimer = 0;
-const say = (t = "", ms = 0) => { clearTimeout(sayTimer); $("say").textContent = t; $("say").style.bottom = $("bar").offsetHeight + "px"; if (ms) sayTimer = setTimeout(say, ms); };
+const say = (t = "", ms = 0, after = "") => { clearTimeout(sayTimer); $("say").textContent = t; $("say").style.bottom = $("bar").offsetHeight + "px"; if (ms) sayTimer = setTimeout(() => say(after), ms); };
 const ready = () => songs.every((s) => s.a);
 
 async function add(list) {
@@ -104,7 +104,7 @@ async function plan() {
     mix = m; at = 0;
   }
   show();
-  if (removed) { say(`Removed ${removed.name}${songs.length === 1 ? ". Add at least one more song" : ""}`, 6000); removed = null; }
+  if (removed) { say(`Removed ${removed.name}${songs.length === 1 ? ". Add at least one more song" : ""}`, 6000, songs.length === 1 ? "Add at least one more song" : ""); removed = null; }
   else say(songs.length === 1 ? "Add at least one more song" : "");
 }
 const change = (f) => {
@@ -131,6 +131,9 @@ function show() {
         btn("x", "Remove", "✕", false, () => { gone.set(s.id, s); songs.splice(i, 1); removed = { name: s.name, at: i }; }))));
     if (mix && i < songs.length - 1) root.append(mix.plans[i] ? seam(i) : el("section", { className: `seam none ${i % 2 ? "ink" : "fog"}`, textContent: "No transition possible here (too short, or no clear beat). The next song simply follows." }));
   });
+  for (const id of ["play", "save"]) $(id).disabled = !mix;
+  $("sort").disabled = songs.length < 3 || !ready();
+  if (!songs.length) { document.body.classList.remove("has"); $("bar").hidden = true; if (!removed) say(); hero(0); }
   // Put focus back where it was. After a removal that button is gone, so use the ✕ that took its
   // place (the previous song's, if the last one went), or "Choose songs" when the list is empty.
   let target = focus ? root.querySelector(`[data-key="${focus}"]`) : null;
@@ -140,9 +143,6 @@ function show() {
     target = songs.length ? root.querySelector(`[data-key="x${songs[Math.min(removed.at, songs.length - 1)].id}"]`) : $("open");
   }
   target?.focus({ preventScroll: true });
-  for (const id of ["play", "save"]) $(id).disabled = !mix;
-  $("sort").disabled = songs.length < 3 || !ready();
-  if (!songs.length) { document.body.classList.remove("has"); $("bar").hidden = true; if (!removed) say(); hero(0); }
   draw();
 }
 function seam(i) {
