@@ -18,19 +18,24 @@ const HELP = `Turns your own songs into one continuous mix. Needs ffmpeg.
       --keep-order       keep the given order (folders: by file name)
       --length <l>       transitions: short, balanced (default) or long
       --plan             only show the plan, write nothing
+    --force          overwrite the output file and track list if they already exist
 `;
 const AUDIO = /\.(mp3|m4a|aac|flac|wav|ogg|opus|aiff?|wma)$/i;
 const fail = (m) => { console.error(m); process.exit(1); };
 
 let args;
 try {
-  args = parseArgs({ allowPositionals: true, options: { out: { type: "string", short: "o", default: "mix.wav" }, "keep-order": { type: "boolean" }, length: { type: "string", default: "balanced" }, plan: { type: "boolean" }, help: { type: "boolean", short: "h" } } });
+  args = parseArgs({ allowPositionals: true, options: { out: { type: "string", short: "o", default: "mix.wav" }, "keep-order": { type: "boolean" }, length: { type: "string", default: "balanced" }, plan: { type: "boolean" }, force: { type: "boolean" }, help: { type: "boolean", short: "h" } } });
 } catch (e) { fail(e.message + "\n\n" + HELP); }
 const { values: opt, positionals } = args;
 if (opt.help || !positionals.length) { console.log(HELP); process.exit(opt.help ? 0 : 1); }
 if (!["short", "balanced", "long"].includes(opt.length)) fail("--length must be short, balanced or long");
 const out = path.resolve(opt.out);
 if (!/\.wav$/i.test(out)) fail("The output file must end in .wav");
+const txt = out.replace(/\.wav$/i, ".txt");
+if (!opt.plan && !opt.force) {
+  for (const f of [out, txt]) if (fs.existsSync(f)) fail(`${f}  : already exists. Use --force to overwrite it.`);
+}
 
 const files = positionals.flatMap((p) => {
   if (!fs.existsSync(p)) fail(`Not found: ${p}`);
@@ -87,6 +92,5 @@ for (let t = 0; t < lay.total; t += 30) {
 }
 fs.writeSync(fd, new Uint8Array(wavHeader(bytes, SR)), 0, 44, 0);
 fs.closeSync(fd);
-const txt = out.replace(/\.wav$/i, ".txt");
 fs.writeFileSync(txt, tracklist(songs.map((s) => s.name), lay));
 console.log(`\n${out}\n${txt}`);
