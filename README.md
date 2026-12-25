@@ -40,6 +40,7 @@ node cli.js "path/to/songs" -o mix.wav
 | `--keep-order` | keep the order (folders: by file name) |
 | `--length short\|balanced\|long` | preferred transition length (default: `balanced`) |
 | `--plan` | only print the plan, write nothing |
+| `--force` | overwrite the output file and track list if they already exist |
 | `-h, --help` | show help and exit |
 
 The track list is written next to the WAV file (`mix.wav` writes `mix.txt`). For a folder, Segue reads only files directly inside it, sorted naturally by name (`10` after `9`), matching `.mp3`, `.m4a`, `.aac`, `.flac`, `.wav`, `.ogg`, `.opus`, `.aif`, `.aiff`, and `.wma`.
