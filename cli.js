@@ -32,10 +32,32 @@ if (!["short", "balanced", "long"].includes(opt.length)) fail("--length must be 
 const out = path.resolve(opt.out);
 if (!/\.wav$/i.test(out)) fail("The output file must end in .wav");
 
+const sameFile = (a, b) => {
+  try {
+    const sa = fs.statSync(a, { bigint: true });
+    const sb = fs.statSync(b, { bigint: true });
+    return sa.dev === sb.dev && sa.ino === sb.ino;
+  } catch {
+    return false;
+  }
+};
+
 const files = positionals.flatMap((p) => {
   if (!fs.existsSync(p)) fail(`Not found: ${p}`);
-  return fs.statSync(p).isDirectory() ? fs.readdirSync(p).filter((f) => AUDIO.test(f)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).map((f) => path.join(p, f)) : [p];
-}).map((f) => path.resolve(f)).filter((f) => f !== out);
+  if (fs.statSync(p).isDirectory()) {
+    return fs.readdirSync(p)
+      .filter((f) => AUDIO.test(f))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      .map((f) => ({ file: path.join(p, f), explicit: false }));
+  }
+  return [{ file: p, explicit: true }];
+}).flatMap(({ file, explicit }) => {
+  const f = path.resolve(file);
+  if (!sameFile(f, out)) return [f];
+  if (explicit) fail(`The output file is also listed as an input: ${file}\nChoose a different output name with -o.`);
+  console.log(`Leaving out ${path.basename(f)} (that is the output file).`);
+  return [];
+});
 if (files.length < 2) fail("Need at least two songs.");
 
 const decode = (file) => new Promise((ok, no) => {
