@@ -4,7 +4,7 @@ import { DEMO, synthSong } from "../src/synth.js";
 import { analyze } from "../src/analyze.js";
 import { BEAT_STYLES, FREE_STYLES, LOOPS, bestOrder, keyCost, loopSegs, planPair, planSet, posInA } from "../src/plan.js";
 import { SR, layout, renderSpan, spans } from "../src/render.js";
-import { lowpass } from "../src/dsp.js";
+import { lowpass, wavHeader } from "../src/dsp.js";
 import { clock, describe, tracklist } from "../src/tracklist.js";
 
 const songs = DEMO.map((d) => { const pcm = synthSong({ ...d, short: true }); return { d, pcm, a: analyze(pcm) }; });
@@ -129,6 +129,47 @@ test("spans cover the whole mix and songs without a beat still play", () => {
   assert.equal(sp[0][0], 0);
   assert.equal(sp.at(-1)[1], lay.total);
   assert.match(tracklist(["One", "Two", "Three"], lay), /0:00 {2}One\n {6}no transition/);
+});
+
+test("WAV header describes little-endian 16-bit stereo PCM", () => {
+  const bytes = 123456, v = new DataView(wavHeader(bytes, 44100));
+  const tag = (offset) => String.fromCharCode(...new Uint8Array(v.buffer, offset, 4));
+  assert.equal(v.byteLength, 44);
+  assert.equal(tag(0), "RIFF");
+  assert.equal(v.getUint32(4, true), 36 + bytes);
+  assert.equal(tag(8), "WAVE");
+  assert.equal(tag(12), "fmt ");
+  assert.equal(v.getUint32(16, true), 16);
+  assert.equal(v.getUint16(20, true), 1);
+  assert.equal(v.getUint16(22, true), 2);
+  assert.equal(v.getUint32(24, true), 44100);
+  assert.equal(v.getUint32(28, true), 44100 * 4);
+  assert.equal(v.getUint16(32, true), 4);
+  assert.equal(v.getUint16(34, true), 16);
+  assert.equal(tag(36), "data");
+  assert.equal(v.getUint32(40, true), bytes);
+});
+
+test("WAV sizes match a rendered second of the demo transition", async () => {
+  const lay = layout([A, B], planSet([A, B])), t = lay.voices[1].start;
+  const pcm = await renderSpan(lay, pcmOf(songs), t, t + 1);
+  const file = new Blob([wavHeader(pcm.byteLength, SR), pcm]);
+  const v = new DataView(await file.arrayBuffer());
+  assert.equal(file.size, 44 + SR * 4);
+  assert.equal(v.getUint32(4, true), file.size - 8);
+  assert.equal(v.getUint32(40, true), file.size - 44);
+});
+
+test("WAV size limit accounts for the 36 bytes before the PCM in the RIFF chunk", () => {
+  const last = Math.floor((0xffffffff - 36) / 4) * 4;
+  for (const bytes of [0, last]) {
+    const v = new DataView(wavHeader(bytes, SR));
+    assert.equal(v.getUint32(4, true), 36 + bytes);
+    assert.equal(v.getUint32(40, true), bytes);
+  }
+  for (const bytes of [last + 4, 5_000_000_000, -1, 0.5, NaN]) {
+    assert.throws(() => wavHeader(bytes, SR), { name: "RangeError", message: /WAV/ });
+  }
 });
 
 test("clock formats track list times, including past one hour", () => {

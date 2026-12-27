@@ -86,8 +86,14 @@ export function read(L, R, pos, a, b) {
   return [outL, outR];
 }
 
-/** 16-bit PCM with a WAV header. `parts` is a list of Int16Array (interleaved stereo). */
+// The 32-bit RIFF size includes 36 bytes of header in addition to the PCM data.
+export const MAX_WAV_DATA_BYTES = 0xffffffff - 36;
+
+/** WAV header for `bytes` of interleaved stereo 16-bit PCM. */
 export function wavHeader(bytes, sr) {
+  if (!Number.isInteger(bytes) || bytes < 0 || bytes > MAX_WAV_DATA_BYTES) {
+    throw new RangeError(`WAV data size must be an integer from 0 to ${MAX_WAV_DATA_BYTES} bytes (RIFF limit)`);
+  }
   const b = new ArrayBuffer(44), v = new DataView(b);
   const str = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
   str(0, "RIFF"); v.setUint32(4, 36 + bytes, true); str(8, "WAVEfmt "); v.setUint32(16, 16, true);

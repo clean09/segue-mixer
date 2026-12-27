@@ -7,7 +7,7 @@ import { parseArgs } from "node:util";
 import { analyze } from "./src/analyze.js";
 import { bestOrder, planSet } from "./src/plan.js";
 import { SR, layout, renderSpan } from "./src/render.js";
-import { wavHeader } from "./src/dsp.js";
+import { MAX_WAV_DATA_BYTES, wavHeader } from "./src/dsp.js";
 import { describe, tracklist } from "./src/tracklist.js";
 
 const HELP = `Turns your own songs into one continuous mix. Needs ffmpeg.
@@ -93,6 +93,9 @@ const list = songs.map((s) => s.a), plans = planSet(list, { length: opt.length }
 console.log();
 songs.forEach((s, i) => { console.log(s.name); if (i < plans.length) console.log(`   ${describe(plans[i])}${plans[i] ? " · " + plans[i].why.join(" · ") : ""}`); });
 if (opt.plan) process.exit();
+
+// Match renderSpan's frame rounding and reject oversized mixes before opening the output.
+if (Math.round(lay.total * SR) * 4 > MAX_WAV_DATA_BYTES) fail("This mix is too long for one WAV file (RIFF size limit).");
 
 const cache = new Map();
 const pcm = async (i) => {
