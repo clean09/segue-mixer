@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -121,3 +121,58 @@ for (const [args, found] of [
     assert.match(result.stderr, /Need at least two songs/);
   });
 }
+
+// Stands in for ffmpeg: every file sounds like the demo song whose number its name starts with.
+const fakeFfmpeg = "data:text/javascript," + encodeURIComponent(`
+  import cp from "node:child_process";
+  import { EventEmitter } from "node:events";
+  import { syncBuiltinESMExports } from "node:module";
+  import path from "node:path";
+  import { DEMO, synthSong } from ${JSON.stringify(new URL("../src/synth.js", import.meta.url).href)};
+  const cache = {};
+  const decode = (n) => {
+    const { L, R } = synthSong({ ...DEMO[n], short: true }), x = new Float32Array(L.length * 2);
+    L.forEach((v, i) => { x[2 * i] = v; x[2 * i + 1] = R[i]; });
+    return Buffer.from(x.buffer);
+  };
+  cp.spawn = (_, args) => {
+    const n = parseInt(path.basename(args[args.indexOf("-i") + 1]));
+    const ff = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() });
+    setImmediate(() => {
+      ff.stdout.emit("data", cache[n] ??= decode(n));
+      ff.emit("close");
+    });
+    return ff;
+  };
+  syncBuiltinESMExports();
+`);
+
+for (const plan of [true, false]) {
+  test(`CLI --json prints only the plan to standard output ${plan ? "with --plan" : "when it writes a mix"}`, (t) => {
+    const cwd = mkdtempSync(path.join(tmpdir(), "segue cli "));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const music = path.join(cwd, "music"), out = path.join(music, "mix.wav"), txt = path.join(music, "mix.txt");
+    mkdirSync(music);
+    for (const file of ["0 first.wav", "1 second.wav", "mix.wav"]) writeFileSync(path.join(music, file), file);
+    const args = ["--import", fakeFfmpeg, cli, music, "-o", out, "--keep-order", "--json", ...(plan ? ["--plan"] : [])];
+    const result = spawnSync(process.execPath, args, { cwd, encoding: "utf8" });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    const { songs, transitions } = JSON.parse(result.stdout);
+    assert.deepEqual(songs.map((s) => [s.name, Math.round(s.bpm)]), [["0 first", 124], ["1 second", 126]]);
+    assert.equal(songs[0].start, 0);
+    assert.equal(transitions.length, 1);
+    assert.match(result.stderr, /Leaving out mix\.wav/);
+    assert.match(result.stderr, /124\.0 BPM/);
+    assert.equal(result.stderr.includes(txt), !plan);
+    assert.equal(existsSync(txt), !plan);
+    assert.equal(readFileSync(out).subarray(0, 4).toString(), plan ? "mix." : "RIFF");
+  });
+}
+
+test("CLI --json keeps the usage text out of standard output when no songs are given", (t) => {
+  const result = run(t, ["--json"]);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /--json/);
+});

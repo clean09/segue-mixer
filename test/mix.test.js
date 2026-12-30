@@ -5,7 +5,7 @@ import { analyze } from "../src/analyze.js";
 import { BEAT_STYLES, FREE_STYLES, LOOPS, bestOrder, keyCost, loopSegs, planPair, planSet, posInA } from "../src/plan.js";
 import { SR, layout, renderSpan, spans } from "../src/render.js";
 import { lowpass, wavHeader } from "../src/dsp.js";
-import { clock, describe, tracklist } from "../src/tracklist.js";
+import { clock, describe, planData, tracklist } from "../src/tracklist.js";
 
 const songs = DEMO.map((d) => { const pcm = synthSong({ ...d, short: true }); return { d, pcm, a: analyze(pcm) }; });
 const [A, B, C, D] = songs.map((s) => s.a);
@@ -187,4 +187,35 @@ test("describe names the transition, its loop, or no transition", () => {
   assert.equal(describe({ beat: false, D: 12.4, style: "echo", loop: "none" }), "12 s, echo cut");
   assert.equal(describe({ beat: true, bars: 4, style: "fade", loop: "four" }), "4 bars, plain fade, loop 4 bars");
   assert.equal(describe(null), "no transition, songs follow each other");
+});
+
+test("the plan for scripts has the songs and the transitions between them", () => {
+  const list = songs.map((s) => ({ name: s.d.name, a: s.a })), plans = planSet(list.map((s) => s.a)), lay = layout(list.map((s) => s.a), plans);
+  const data = planData(list, lay);
+  assert.deepEqual(JSON.parse(JSON.stringify(data)), data);
+  assert.deepEqual(data.songs.map((s) => [s.name, s.key]), list.map((s) => [s.name, s.a.cam.label]));
+  data.songs.forEach((s, i) => {
+    assert.ok(Math.abs(s.bpm - list[i].a.bpm) < 0.001);
+    assert.ok(Math.abs(s.start - lay.voices[i].start) < 0.001);
+  });
+  assert.equal(data.transitions.length, songs.length - 1);
+  data.transitions.forEach((t, i) => {
+    assert.ok(Math.abs(t.length - plans[i].D) < 0.001);
+    assert.equal(t.bars, plans[i].beat ? plans[i].bars : null);
+    assert.deepEqual(t.reasons, plans[i].why);
+  });
+  assert.equal(data.transitions.at(-1).bars, null, "92 BPM does not match the beat of the others");
+});
+
+test("the plan for scripts names styles and loops, and keeps a place for a missing transition", () => {
+  const a = { bpm: 120, cam: { label: "8A" } }, list = ["One", "Two", "Three", "Four"].map((name) => ({ name, a }));
+  const p = { style: "swap", D: 16.00049, bars: 8, beat: true, loop: "phrase", why: ["x"] };
+  const q = { style: "wash", D: 6, bars: 6, beat: false, loop: "none", why: [] };
+  const data = planData(list, { voices: [{ start: 0, out: null }, { start: 60, out: p }, { start: 120.12345, out: q }, { start: 180, out: null }] });
+  assert.deepEqual(data.transitions, [
+    null,
+    { style: "bass swap", length: 16, bars: 8, loop: "loop 8 bars", reasons: ["x"] },
+    { style: "reverb out", length: 6, bars: null, loop: null, reasons: [] },
+  ]);
+  assert.deepEqual(data.songs[2], { name: "Three", bpm: 120, key: "8A", start: 120.123 });
 });

@@ -41,9 +41,24 @@ node cli.js "path/to/songs" -o mix.wav
 | `--keep-order` | keep the order (folders: by file name) |
 | `--length short\|balanced\|long` | preferred transition length (default: `balanced`) |
 | `--plan` | only print the plan, write nothing |
+| `--json` | print the plan as JSON; all other messages go to standard error |
 | `-h, --help` | show help and exit |
 
 The track list is written next to the WAV file (`mix.wav` writes `mix.txt`). For a folder, Segue reads the files directly inside it, or with `-r` also those in its subfolders, sorted naturally by name (`10` after `9`), matching `.mp3`, `.m4a`, `.aac`, `.flac`, `.wav`, `.ogg`, `.opus`, `.aif`, `.aiff`, and `.wma`.
+
+For scripts, `node cli.js songs/ --plan --json` prints one object (without `--plan` it also writes the mix). `transitions[0]` leads from the first song to the second, and is `null` if no transition fits. Times are in seconds; `bars` is `null` without beat matching, `loop` without a loop.
+
+```json
+{
+  "songs": [
+    { "name": "First song", "bpm": 126, "key": "9B", "start": 0 },
+    { "name": "Second song", "bpm": 126, "key": "8B", "start": 83.801 }
+  ],
+  "transitions": [
+    { "style": "bass swap", "length": 15.238, "bars": 8, "loop": null, "reasons": ["no two voices at once"] }
+  ]
+}
+```
 
 `npm start` runs the web page locally at http://localhost:4173.
 
