@@ -44,8 +44,14 @@ let sayTimer = 0;
 const say = (t = "", ms = 0, after = "") => { clearTimeout(sayTimer); $("say").textContent = t; $("say").style.bottom = $("bar").offsetHeight + "px"; if (ms) sayTimer = setTimeout(() => say(after), ms); };
 const ready = () => songs.every((s) => s.a);
 
-async function add(list) {
-  if (!list.length) return;
+// Files that are not songs, by name. A long list is cut short so that it doesn't cover the page.
+const notSongs = (names) => `These files are not songs: ${names.slice(0, 5).join(", ")}${names.length > 5 ? ` and ${names.length - 5} more` : ""}`;
+
+async function add(list, skipped = []) {
+  if (!list.length) {
+    if (skipped.length) say(notSongs(skipped), 6000, songs.length === 1 ? "Add at least one more song" : "");
+    return;
+  }
   stop();
   const fresh = list.map((x) => ({ id: nextId++, ...x }));
   songs.push(...fresh); mix = null; busy++;
@@ -77,11 +83,13 @@ async function add(list) {
   busy--;
   if (busy) return;
   if (songs.length > 2) await sort(); else await plan();
-  // Show both error types in one temporary message.
+  // Show all error types in one temporary message.
   const messages = [];
 
   if (tooShort.length) messages.push(`Too short to mix (under 5 seconds): ${tooShort.join(", ")}`);
   if (bad.length) messages.push(`Could not read ${bad.join(", ")}`);
+
+  if (skipped.length) messages.push(notSongs(skipped));
 
   if (messages.length) say(messages.join(". "), 6000);
   else if (!mix) say(songs.length < 2 ? "Add at least one more song" : "");
@@ -304,7 +312,8 @@ async function save() {
 }
 
 // ---- controls ---------------------------------------------------------------------------------------------------
-const files = (list) => add([...list].filter((f) => /^(audio|video)\//.test(f.type) || /\.(mp3|m4a|aac|flac|wav|ogg|opus|aiff?|mp4)$/i.test(f.name)).map((f) => ({ file: f, name: f.name.replace(/\.[^.]+$/, "") })));
+const isSong = (f) => /^(audio|video)\//.test(f.type) || /\.(mp3|m4a|aac|flac|wav|ogg|opus|aiff?|mp4)$/i.test(f.name);
+const files = (list) => add([...list].filter(isSong).map((f) => ({ file: f, name: f.name.replace(/\.[^.]+$/, "") })), [...list].filter((f) => !isSong(f)).map((f) => f.name));
 $("open").onclick = $("more").onclick = () => $("file").click();
 $("file").onchange = (e) => { files(e.target.files); e.target.value = ""; };
 $("demo").onclick = () => add(DEMO.map((d, k) => ({ demo: k, name: d.name })));
